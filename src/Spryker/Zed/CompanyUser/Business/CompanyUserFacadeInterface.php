@@ -132,6 +132,8 @@ interface CompanyUserFacadeInterface
      *   The column is verified against the columns of the tables this query touches and dropped when
      *   it is not one of them; prefer `sortCollection` for caller-supplied sorting.
      * - Uses `CompanyUserCriteriaFilterTransfer.pagination` for paginated results.
+     * - Uses `CompanyUserCriteriaFilterTransfer.searchTerm` to filter by a partial, case-insensitive match on
+     *   the first name, the last name or the email of the customer, combined with OR.
      * - Executes `CompanyUserHydrationPluginInterface` plugins on every returned company user.
      * - Returns `CompanyUserCollectionTransfer` containing filtered company user data.
      * - Returns empty collection if no company users match the criteria.

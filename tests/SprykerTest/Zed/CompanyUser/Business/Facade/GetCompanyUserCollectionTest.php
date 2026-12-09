@@ -7,6 +7,7 @@
 
 namespace SprykerTest\Zed\CompanyUser\Business\Facade;
 
+use ArrayObject;
 use Codeception\Test\Unit;
 use DateTime;
 use Generated\Shared\DataBuilder\CompanyUserCriteriaFilterBuilder;
@@ -119,6 +120,107 @@ class GetCompanyUserCollectionTest extends Unit
             $companyUserCollectionTransfer->getCompanyUsers(),
             'A sort field absent from the sortable field map resolves to no column and is skipped.',
         );
+    }
+
+    public function testSearchTermMatchesTheFirstNameRegardlessOfCase(): void
+    {
+        // Arrange
+        $this->createCompanyUserWithCustomerName('Gudrun', 'Baier');
+        $this->createCompanyUserWithCustomerName('Ingrid', 'Weiss');
+
+        // Act
+        $companyUserTransfers = $this->findCompanyUsersBySearchTerm('gUDR');
+
+        // Assert
+        $this->assertCount(1, $companyUserTransfers);
+        $this->assertSame('Gudrun', $companyUserTransfers->getIterator()->current()->getCustomerOrFail()->getFirstName());
+    }
+
+    public function testSearchTermMatchesTheLastNameRegardlessOfCase(): void
+    {
+        // Arrange
+        $this->createCompanyUserWithCustomerName('Gudrun', 'Baier');
+        $this->createCompanyUserWithCustomerName('Ingrid', 'Weiss');
+
+        // Act
+        $companyUserTransfers = $this->findCompanyUsersBySearchTerm('WEISS');
+
+        // Assert
+        $this->assertCount(1, $companyUserTransfers);
+        $this->assertSame('Weiss', $companyUserTransfers->getIterator()->current()->getCustomerOrFail()->getLastName());
+    }
+
+    /**
+     * The suggestion that consumes this filter shows the email, so a term read off that suggestion has to
+     * find it. `customerName` searches the two name columns only and left the email unsearchable.
+     */
+    public function testSearchTermMatchesTheEmailRegardlessOfCase(): void
+    {
+        // Arrange
+        $this->createCompanyUserWithCustomerName('Gudrun', 'Baier', 'gudrun.baier@example.com');
+        $this->createCompanyUserWithCustomerName('Ingrid', 'Weiss', 'ingrid.weiss@example.com');
+
+        // Act
+        $companyUserTransfers = $this->findCompanyUsersBySearchTerm('INGRID.WEISS@EXAMPLE');
+
+        // Assert
+        $this->assertCount(1, $companyUserTransfers);
+        $this->assertSame('ingrid.weiss@example.com', $companyUserTransfers->getIterator()->current()->getCustomerOrFail()->getEmail());
+    }
+
+    /**
+     * The search term widens WHICH customer columns are matched, never WHICH customers are eligible. The
+     * anonymized filter is a separate condition on the same joined table, so a match on any of the three
+     * columns must still not surface a customer that filter excludes.
+     */
+    public function testSearchTermDoesNotReturnAnAnonymizedCustomerItMatchesOnTheLastName(): void
+    {
+        // Arrange
+        $this->tester->createCompanyUserTransfer([
+            CompanyUserTransfer::CUSTOMER => (new CustomerBuilder([
+                CustomerTransfer::FIRST_NAME => 'Gudrun',
+                CustomerTransfer::LAST_NAME => 'Baier',
+                CustomerTransfer::ANONYMIZED_AT => new DateTime(),
+            ]))->build(),
+        ]);
+
+        // Act
+        $companyUserTransfers = $this->findCompanyUsersBySearchTerm('Baier');
+
+        // Assert
+        $this->assertCount(0, $companyUserTransfers);
+    }
+
+    /**
+     * @return \ArrayObject<array-key, \Generated\Shared\Transfer\CompanyUserTransfer>
+     */
+    protected function findCompanyUsersBySearchTerm(string $searchTerm): ArrayObject
+    {
+        return $this->tester
+            ->getFacade()
+            ->getCompanyUserCollection(
+                (new CompanyUserCriteriaFilterTransfer())->setSearchTerm($searchTerm),
+            )
+            ->getCompanyUsers();
+    }
+
+    protected function createCompanyUserWithCustomerName(
+        string $firstName,
+        string $lastName,
+        ?string $email = null,
+    ): void {
+        $customerData = [
+            CustomerTransfer::FIRST_NAME => $firstName,
+            CustomerTransfer::LAST_NAME => $lastName,
+        ];
+
+        if ($email !== null) {
+            $customerData[CustomerTransfer::EMAIL] = $email;
+        }
+
+        $this->tester->createCompanyUserTransfer([
+            CompanyUserTransfer::CUSTOMER => (new CustomerBuilder($customerData))->build(),
+        ]);
     }
 
     public function testIgnoresAnonymizedCustomersByDefault(): void

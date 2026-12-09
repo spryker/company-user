@@ -17,6 +17,7 @@ use Orm\Zed\Company\Persistence\Map\SpyCompanyTableMap;
 use Orm\Zed\CompanyUser\Persistence\Map\SpyCompanyUserTableMap;
 use Orm\Zed\CompanyUser\Persistence\SpyCompanyUserQuery;
 use Orm\Zed\Customer\Persistence\Map\SpyCustomerTableMap;
+use PDO;
 use Propel\Runtime\ActiveQuery\Criteria;
 use Propel\Runtime\ActiveQuery\ModelCriteria;
 use Propel\Runtime\Map\TableMap;
@@ -380,6 +381,28 @@ class CompanyUserRepository extends AbstractRepository implements CompanyUserRep
     }
 
     /**
+     * Matches the term against the first name, the last name and the email of the customer, so a caller can
+     * offer one search box for everything a company user is recognised by. The comparison folds case with
+     * `LOWER()` instead of a `filterBy*` call, because PostgreSQL compares exactly and `Criteria::ILIKE` is
+     * PostgreSQL only.
+     *
+     * @module Customer
+     */
+    protected function applySearchTermFilter(SpyCompanyUserQuery $queryCompanyUser, string $searchTerm): void
+    {
+        $searchTermPattern = sprintf('%%%s%%', mb_strtolower($searchTerm));
+
+        $queryCompanyUser
+            ->useCustomerQuery()
+                ->where(sprintf('LOWER(%s) LIKE ?', SpyCustomerTableMap::COL_FIRST_NAME), $searchTermPattern, PDO::PARAM_STR)
+                ->_or()
+                ->where(sprintf('LOWER(%s) LIKE ?', SpyCustomerTableMap::COL_LAST_NAME), $searchTermPattern, PDO::PARAM_STR)
+                ->_or()
+                ->where(sprintf('LOWER(%s) LIKE ?', SpyCustomerTableMap::COL_EMAIL), $searchTermPattern, PDO::PARAM_STR)
+            ->endUse();
+    }
+
+    /**
      * @module Customer
      *
      * @param \Orm\Zed\CompanyUser\Persistence\SpyCompanyUserQuery $queryCompanyUser
@@ -403,6 +426,10 @@ class CompanyUserRepository extends AbstractRepository implements CompanyUserRep
                     ->_or()
                     ->filterByLastName_Like('%' . $criteriaFilterTransfer->getCustomerName() . '%')
                 ->endUse();
+        }
+
+        if ($criteriaFilterTransfer->getSearchTerm() !== null) {
+            $this->applySearchTermFilter($queryCompanyUser, $criteriaFilterTransfer->getSearchTerm());
         }
 
         if ($criteriaFilterTransfer->getIdCompany() !== null) {
